@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard - Welding Activity Monitor</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0d1117; --surface: #161b22; --elevated: #1c2230;
+    --border: #30363d; --text: #e6edf3; --muted: #8b949e;
+    --faint: #484f58; --accent: #1f6feb; --green: #3fb950;
+    --red: #f85149; --yellow: #d29922; --purple: #8b5cf6;
+    --orange: #f97316; --sidebar: 240px; --nav: 60px;
+  }
+  body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); display: flex; min-height: 100vh; }
+
+  /* SIDEBAR */
+  .sidebar {
+    width: var(--sidebar); background: var(--surface);
+    border-right: 1px solid var(--border);
+    height: 100vh; position: fixed; left: 0; top: 0;
+    display: flex; flex-direction: column; z-index: 100;
+  }
+  .brand {
+    padding: 16px; display: flex; align-items: center;
+    gap: 10px; border-bottom: 1px solid var(--border);
+  }
+  .brand-logos {
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  .brand-logo {
+    height: 34px; width: auto; max-width: 40px;
+    object-fit: contain; border-radius: 6px;
+  }
+  .brand-logo-divider {
+    width: 1px; height: 28px; background: var(--border);
+  }
+  .brand-name { font-size: 13px; font-weight: 700; }
+  .brand-sub { font-size: 10px; color: var(--faint); margin-top: 1px; }
+  .profile-box {
+    margin: 12px 10px; padding: 10px 12px;
+    background: var(--elevated); border-radius: 8px;
+    display: flex; align-items: center; gap: 10px;
+    border: 1px solid var(--border);
+  }
+  .avatar {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, #1f6feb, #8b5cf6);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 700; flex-shrink: 0;
+  }
+  .profile-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .role-badge {
+    font-size: 10px; font-weight: 700; padding: 2px 7px;
+    border-radius: 20px; margin-top: 3px; display: inline-block;
+  }
+  .divider { height: 1px; background: var(--border); margin: 4px 0; }
+  .nav-label { font-size: 10px; font-weight: 700; color: var(--faint); letter-spacing: 1px; padding: 6px 18px 8px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 12px; margin: 2px 8px;
+    border-radius: 8px; cursor: pointer;
+    font-size: 13px; font-weight: 500; color: var(--muted);
+    transition: all 0.15s; border: none; background: none;
+    width: calc(100% - 16px); text-align: left; position: relative;
+    font-family: inherit;
+  }
+  .nav-item:hover { background: var(--elevated); color: var(--text); }
+  .nav-item.active { background: #1f6feb22; color: var(--text); }
+  .nav-item.active::after {
+    content: ''; position: absolute; right: 0; top: 20%; bottom: 20%;
+    width: 3px; background: var(--accent); border-radius: 2px;
+  }
+  .nav-icon { font-size: 16px; }
+  .sidebar-footer {
+    margin-top: auto; padding: 12px 16px;
+    border-top: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .live-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 6px var(--green);
+    animation: pulse 1.5s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* MAIN */
+  .main { margin-left: var(--sidebar); flex: 1; display: flex; flex-direction: column; }
+
+  /* NAVBAR */
+  .navbar {
+    height: var(--nav); background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 24px; position: sticky; top: 0; z-index: 50;
+  }
+  .navbar-title { font-size: 16px; font-weight: 700; }
+  .navbar-right { display: flex; align-items: center; gap: 10px; }
+  .live-badge {
+    display: flex; align-items: center; gap: 6px;
+    background: #3fb95022; color: var(--green);
+    padding: 4px 12px; border-radius: 20px;
+    font-size: 11px; font-weight: 700;
+    border: 1px solid #3fb95033;
+  }
+  .live-badge-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--green); animation: pulse 1.5s infinite;
+  }
+  .logout-btn {
+    display: flex; align-items: center; gap: 6px;
+    padding: 7px 14px; background: #f8514922;
+    color: var(--red); border: 1px solid #f8514933;
+    border-radius: 8px; font-size: 13px; font-weight: 500;
+    cursor: pointer; font-family: inherit; transition: all 0.2s;
+  }
+  .logout-btn:hover { background: #f8514933; }
+
+  /* CONTENT */
+  .content { padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+
+  /* STAT CARDS */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 14px;
+  }
+  .stat-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px 18px;
+    display: flex; align-items: center; gap: 14px;
+  }
+  .stat-icon {
+    width: 44px; height: 44px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; flex-shrink: 0;
+  }
+  .stat-label { font-size: 11px; font-weight: 700; color: var(--faint); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+  .stat-value { font-size: 26px; font-weight: 700; line-height: 1; }
+  .stat-sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+  /* CHARTS */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 14px;
+  }
+  .chart-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px 18px;
+  }
+  .chart-title { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 14px; }
+
+  /* FILTER */
+  .filter-bar {
+    display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+    padding: 14px 16px; border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .filter-bar input, .filter-bar select {
+    padding: 7px 10px; background: var(--elevated);
+    border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); font-size: 12px; font-family: inherit;
+    color-scheme: dark; cursor: pointer;
+  }
+  .filter-bar input:focus, .filter-bar select:focus { outline: none; border-color: var(--accent); }
+  .reset-btn {
+    padding: 7px 12px; background: #f8514922; color: var(--red);
+    border: 1px solid #f8514933; border-radius: 8px;
+    font-size: 12px; cursor: pointer; font-family: inherit;
+  }
+
+  /* KALENDER RINGKASAN */
+  .calendar-bar {
+    display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+    padding: 12px 16px; border-bottom: 1px solid var(--border);
+    background: var(--elevated);
+  }
+  .cal-nav-btn {
+    padding: 6px 12px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); font-size: 12px; cursor: pointer;
+    font-family: inherit; transition: all 0.15s;
+  }
+  .cal-nav-btn:hover { background: var(--accent); border-color: var(--accent); }
+  .cal-today-btn {
+    padding: 6px 12px; background: #1f6feb22; color: var(--accent);
+    border: 1px solid #1f6feb44; border-radius: 8px;
+    font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit;
+  }
+  .cal-today-btn:hover { background: #1f6feb33; }
+  .cal-date-display {
+    font-size: 13px; font-weight: 600; color: var(--text);
+    padding: 0 6px;
+  }
+
+  /* TABLE */
+  .table-section { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .table-header { padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; }
+  .table-title { font-size: 14px; font-weight: 700; }
+  .table-subtitle { font-size: 11px; color: var(--faint); margin-top: 2px; }
+  .count-badge { background: #1f6feb22; color: var(--accent); padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+  .table-wrap { overflow-x: auto; max-height: 440px; overflow-y: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 900px; }
+  thead th {
+    padding: 10px 14px; text-align: left;
+    font-size: 11px; font-weight: 700; color: var(--faint);
+    text-transform: uppercase; letter-spacing: 0.5px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface); position: sticky; top: 0;
+  }
+  tbody tr { border-bottom: 1px solid #21262d; transition: background 0.1s; }
+  tbody tr:hover td { background: #21262d; }
+  tbody td { padding: 10px 14px; font-size: 13px; }
+  .user-cell { display: flex; align-items: center; gap: 8px; }
+  .mini-avatar {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: linear-gradient(135deg, #1f6feb, #8b5cf6);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; flex-shrink: 0;
+  }
+  .pred-badge {
+    display: inline-block; padding: 3px 8px;
+    border-radius: 20px; font-size: 11px; font-weight: 600;
+  }
+  .sync-badge { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; }
+  .mono { font-family: 'Courier New', monospace; font-size: 12px; }
+  .table-footer { padding: 10px 16px; border-top: 1px solid #21262d; font-size: 12px; color: var(--faint); }
+  .empty-row { text-align: center; padding: 40px; color: var(--faint); font-size: 14px; }
+
+  /* SUMMARY BAR (progress mini) */
+  .mini-bar-wrap { width: 90px; height: 6px; background: #21262d; border-radius: 4px; overflow: hidden; display: inline-block; vertical-align: middle; margin-left: 8px; }
+  .mini-bar-fill { height: 100%; border-radius: 4px; }
+
+  /* SCROLLBAR */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: var(--surface); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<!-- SIDEBAR -->
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-logos">
+      <img src="logo_adiluhung.jpg" alt="Logo Adiluhung" class="brand-logo">
+      <div class="brand-logo-divider"></div>
+      <img src="logo_ppns.jpg" alt="Logo PPNS" class="brand-logo">
+    </div>
+    <div>
+      <div class="brand-name">WAM Dashboard</div>
+      <div class="brand-sub">Welding Activity Monitor</div>
+    </div>
+  </div>
+
+  <div class="profile-box">
+    <div class="avatar" id="avatarLetter">U</div>
+    <div style="flex:1;min-width:0">
+      <div class="profile-name" id="profileName">Loading...</div>
+      <span class="role-badge" id="roleBadge">—</span>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+  <p class="nav-label">MENU</p>
+
+  <button class="nav-item active" onclick="window.location.href='dashboard.html'">
+    <span class="nav-icon">📊</span> Monitoring
+  </button>
+  <button class="nav-item" id="menuUsers" onclick="window.location.href='user.html'">
+    <span class="nav-icon">👥</span> Manajemen User
+</button>
+
+  <div class="sidebar-footer">
+    <div class="live-dot"></div>
+    <span style="font-size:11px;color:var(--muted)" id="connStatus">Offline Monitoring</span>
+  </div>
+</aside>
+
+<!-- MAIN -->
+<div class="main">
+  <!-- NAVBAR -->
+  <nav class="navbar">
+    <div>
+      <div class="navbar-title">Dashboard Monitoring</div>
+      <div style="font-size:11px;color:var(--muted);margin-top:2px" id="lastUpdate"></div>
+    </div>
+    <div class="navbar-right">
+      <div class="live-badge"><div class="live-badge-dot"></div> LIVE</div>
+      <button class="logout-btn" onclick="handleLogout()">🚪 Keluar</button>
+    </div>
+  </nav>
+
+  <!-- CONTENT -->
+  <div class="content">
+
+    <!-- STAT CARDS -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-icon" style="background:#1f6feb22">📅</div>
+        <div>
+          <div class="stat-label">Total Hari Ini</div>
+          <div class="stat-value" style="color:#1f6feb" id="statToday">—</div>
+          <div class="stat-sub" id="statTotal">dari — total data</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon" style="background:#8b5cf622">⚡</div>
+        <div>
+          <div class="stat-label">Aktivitas Terakhir</div>
+          <div class="stat-value" style="color:#8b5cf6;font-size:14px;margin-top:4px" id="statLast">—</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon" style="background:#3fb95022">✅</div>
+        <div>
+          <div class="stat-label">Aktivitas Aktif</div>
+          <div class="stat-value" style="color:#3fb950" id="statAktif">—</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon" style="background:#f8514922">❌</div>
+        <div>
+          <div class="stat-label">Tidak Aktif</div>
+          <div class="stat-value" style="color:#f85149" id="statTidak">—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CHARTS -->
+    <div class="charts-grid">
+      <div class="chart-card">
+        <div class="chart-title">Prediksi per Kelas Aktivitas</div>
+        <canvas id="chartBar" height="180"></canvas>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Aktif vs Tidak Aktif</div>
+        <canvas id="chartPie" height="180"></canvas>
+      </div>
+    </div>
+
+    <!-- RINGKASAN AKTIVITAS PER PENGGUNA -->
+    <div class="table-section">
+      <div class="table-header">
+        <div>
+          <span class="table-title">Ringkasan Aktivitas per Pengguna</span>
+          <div class="table-subtitle" id="summarySubtitle">Rincian semua aktivitas per pengguna</div>
+        </div>
+        <span class="count-badge" id="summaryCountBadge">0 pengguna</span>
+      </div>
+
+      <!-- KALENDER NAVIGASI KHUSUS RINGKASAN -->
+      <div class="calendar-bar">
+        <button class="cal-nav-btn" onclick="navSummaryDate(-1)">◀ Kemarin</button>
+        <input type="date" id="summaryDate" onchange="onSummaryDateChange()">
+        <button class="cal-nav-btn" onclick="navSummaryDate(1)">Besok ▶</button>
+        <button class="cal-today-btn" onclick="jumpToday()">📅 Hari Ini</button>
+        <span class="cal-date-display" id="calDateDisplay"></span>
+      </div>
+
+      <div class="table-wrap" style="max-height:340px">
+        <table>
+          <thead>
+            <tr>
+              <th>Pengguna</th>
+              <th colspan="2">Rincian Aktivitas</th>
+              <th>Jumlah Data</th>
+            </tr>
+          </thead>
+          <tbody id="summaryTableBody">
+            <tr><td colspan="4" class="empty-row">Memuat data...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TABLE SECTION -->
+    <div class="table-section">
+      <div class="table-header">
+        <span class="table-title">Log Prediksi Realtime</span>
+        <span class="count-badge" id="countBadge">0 data</span>
+      </div>
+
+      <!-- FILTER BAR -->
+      <div class="filter-bar">
+        <input type="date" id="filterDate" onchange="applyFilters()" title="Filter tanggal">
+        <select id="filterUser" onchange="applyFilters()">
+          <option value="">Semua Pengguna</option>
+        </select>
+        <select id="filterPred" onchange="applyFilters()">
+          <option value="">Semua Aktivitas</option>
+          <option>Duduk Aktif</option>
+          <option>Duduk Tidak Aktif</option>
+          <option>Berdiri Aktif</option>
+          <option>Berdiri Tidak Aktif</option>
+          <option>Berbaring Aktif</option>
+          <option>Berbaring Tidak Aktif</option>
+        </select>
+        <select id="filterModel" onchange="applyFilters()">
+          <option value="">Semua Model</option>
+          <option>SVM</option><option>KNN</option><option>RF</option>
+        </select>
+        <button class="reset-btn" onclick="resetFilters()">Reset</button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Waktu Prediksi</th>
+              <th>Pengguna</th>
+              <th>Hasil Prediksi</th>
+              <th>Model</th>
+              <th>Window</th>
+              <th>Step</th>
+              
+              <th>Keterangan</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody">
+            <tr><td colspan="7" class="empty-row">Memuat data...</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-footer" id="tableFooter">Menampilkan 0 data</div>
+    </div>
+  </div><!-- end content -->
+</div><!-- end main -->
+
+<script type="module">
+ const SUPABASE_URL = 'https://vynjkrsajzvyzxywthll.supabase.co'
+ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ5bmprcnNhanp2eXp4eXd0aGxsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODMxNzMzNjQsImV4cCI6MjA5ODc0OTM2NH0.F4bIdi3eKcsl20FS_OuCsK9-OTlecIEIopaSVGOY3po'
+
+
+  import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm'
+  const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+
+  const norm = (s) => (s ?? '').toString().trim().toUpperCase()
+
+  const AKTIF = ['DUDUK AKTIF','BERDIRI AKTIF','BERBARING AKTIF']
+  const TIDAK_AKTIF = ['DUDUK TIDAK AKTIF','BERDIRI TIDAK AKTIF','BERBARING TIDAK AKTIF']
+  const ALL_LABELS = [...AKTIF, ...TIDAK_AKTIF]
+  const COLORS = ['#1f6feb','#3fb950','#d29922','#f85149','#8b5cf6','#f97316']
+
+  const PRED_COLORS = {
+    'DUDUK AKTIF':'#3fb950','BERDIRI AKTIF':'#1f6feb','BERBARING AKTIF':'#8b5cf6',
+    'DUDUK TIDAK AKTIF':'#f85149','BERDIRI TIDAK AKTIF':'#d29922','BERBARING TIDAK AKTIF':'#f97316'
+  }
+  const getColor = (pred) => PRED_COLORS[norm(pred)] ?? '#8b949e'
+
+  let allLogs = []
+  let charts = {}
+  let summaryDateCursor = new Date().toISOString().slice(0,10)
+
+  // Cek auth
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session) { window.location.href = 'login.html'; throw new Error('not logged') }
+
+  // Load profil
+  const profile = JSON.parse(localStorage.getItem('profile') ?? '{}')
+  document.getElementById('profileName').textContent = profile.full_name ?? '—'
+  document.getElementById('avatarLetter').textContent = (profile.full_name ?? 'U')[0].toUpperCase()
+
+  const role = profile.role ?? 'supervisor'
+  const roleLabelMap = { admin:'Administrator', supervisor:'Supervisor', Welder:'Welder' }
+  const roleColorMap = { admin:'#f97316', supervisor:'#1f6feb', Welder:'#8b5cf6' }
+  const rb = document.getElementById('roleBadge')
+  rb.textContent = roleLabelMap[role] ?? role
+  rb.style.background = (roleColorMap[role] ?? '#1f6feb') + '22'
+  rb.style.color = roleColorMap[role] ?? '#1f6feb'
+
+  if (menuUsers && ['admin', 'supervisor', 'manager', 'user'].includes(role)) {
+  menuUsers.style.display = 'flex'
+}
+
+  // Logout
+  window.handleLogout = async () => {
+    await supabase.auth.signOut()
+    localStorage.removeItem('profile')
+    window.location.href = 'login.html'
+  }
+
+  // Format waktu
+  const fmt = (ts) => {
+    if (!ts) return '—'
+    return new Date(ts).toLocaleString('id-ID', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit' })
+  }
+
+  document.getElementById('summaryDate').value = summaryDateCursor
+
+  // Fetch data
+  const fetchData = async () => {
+    const { data, error } = await supabase
+      .rpc('get_prediction_logs_with_profiles')
+      console.log("DATA SUPABASE:", data)
+      console.log("ERROR SUPABASE:", error)
+    if (!error && data) {
+      allLogs = data
+      const users = [...new Map(data.map(d => [d.user_id, { id: d.user_id, name: d.full_name }])).values()]
+      const sel = document.getElementById('filterUser')
+      sel.innerHTML = '<option value="">Semua Pengguna</option>'
+      users.forEach(u => {
+        const o = document.createElement('option')
+        o.value = u.id; o.textContent = u.name ?? u.id
+        sel.appendChild(o)
+      })
+      applyFilters()
+      document.getElementById('lastUpdate').textContent = `Diperbarui ${new Date().toLocaleTimeString('id-ID')}`
+    }
+  }
+
+  window.applyFilters = () => {
+    const date = document.getElementById('filterDate').value
+    const user = document.getElementById('filterUser').value
+    const pred = document.getElementById('filterPred').value
+    const model = document.getElementById('filterModel').value
+
+    const filtered = allLogs.filter(l => {
+      if (date && (l.detected_at ?? l.created_at)?.slice(0,10) !== date) return false
+      if (user && l.user_id !== user) return false
+      if (pred && norm(l.prediction) !== norm(pred)) return false
+      if (model && l.model_type !== model) return false
+      return true
+    })
+
+    updateStats(filtered)
+    updateTable(filtered)
+    updateCharts(filtered)
+    renderUserSummary()
+  }
+
+  window.resetFilters = () => {
+    document.getElementById('filterDate').value = ''
+    document.getElementById('filterUser').value = ''
+    document.getElementById('filterPred').value = ''
+    document.getElementById('filterModel').value = ''
+    applyFilters()
+  }
+
+  const updateStats = (data) => {
+    const today = new Date().toISOString().slice(0,10)
+    const todayCount = allLogs.filter(l => (l.detected_at ?? l.created_at)?.slice(0,10) === today).length
+    document.getElementById('statToday').textContent = todayCount
+    document.getElementById('statTotal').textContent = `dari ${allLogs.length} total data`
+    const last = allLogs.toSorted((a, b) =>
+      new Date(b.detected_at ?? b.created_at) - new Date(a.detected_at ?? a.created_at)
+    )[0]
+    document.getElementById('statLast').textContent = last?.prediction ?? '—'
+    document.getElementById('statAktif').textContent = data.filter(l => AKTIF.includes(norm(l.prediction))).length
+    document.getElementById('statTidak').textContent = data.filter(l => TIDAK_AKTIF.includes(norm(l.prediction))).length
+  }
+
+  window.navSummaryDate = (deltaDays) => {
+    const d = new Date(summaryDateCursor + 'T00:00:00')
+    d.setDate(d.getDate() + deltaDays)
+    summaryDateCursor = d.toISOString().slice(0,10)
+    document.getElementById('summaryDate').value = summaryDateCursor
+    renderUserSummary()
+  }
+
+  window.jumpToday = () => {
+    summaryDateCursor = new Date().toISOString().slice(0,10)
+    document.getElementById('summaryDate').value = summaryDateCursor
+    renderUserSummary()
+  }
+
+  window.onSummaryDateChange = () => {
+    summaryDateCursor = document.getElementById('summaryDate').value || new Date().toISOString().slice(0,10)
+    renderUserSummary()
+  }
+
+  const renderUserSummary = () => {
+    const targetDate = summaryDateCursor
+    const userFilter = document.getElementById('filterUser').value
+
+    const displayDate = new Date(targetDate + 'T00:00:00').toLocaleDateString('id-ID', { weekday:'long', day:'2-digit', month:'long', year:'numeric' })
+    document.getElementById('summarySubtitle').textContent = `Rincian semua aktivitas per pengguna — tanggal ${displayDate}`
+    document.getElementById('calDateDisplay').textContent = displayDate
+
+    const dayData = allLogs.filter(l => {
+      const d = (l.detected_at ?? l.created_at)?.slice(0,10)
+      if (d !== targetDate) return false
+      if (userFilter && l.user_id !== userFilter) return false
+      return true
+    })
+
+    const perUser = new Map()
+    dayData.forEach(l => {
+      const uid = l.user_id ?? 'unknown'
+      if (!perUser.has(uid)) {
+        perUser.set(uid, { name: l.full_name ?? uid, counts: {}, total: 0 })
+      }
+      const entry = perUser.get(uid)
+      const rawLabel = l.prediction ?? 'Tidak Diketahui'
+      const key = norm(rawLabel)
+      if (!entry.counts[key]) {
+        entry.counts[key] = { label: rawLabel, count: 0 }
+      }
+      entry.counts[key].count += 1
+      entry.total += 1
+    })
+
+    const tbody = document.getElementById('summaryTableBody')
+    document.getElementById('summaryCountBadge').textContent = `${perUser.size} pengguna`
+
+    if (perUser.size === 0) {
+      tbody.innerHTML = `<tr><td colspan="4" class="empty-row">Belum ada data prediksi untuk tanggal ini</td></tr>`
+      return
+    }
+
+    const rows = [...perUser.entries()].sort((a,b) => (a[1].name ?? '').localeCompare(b[1].name ?? ''))
+
+    tbody.innerHTML = rows.map(([uid, entry]) => {
+      const semuaAktivitas = Object.values(entry.counts).sort((a, b) => b.count - a.count)
+
+      const badgesHtml = semuaAktivitas.map(({label, count}) => {
+        const pct = entry.total > 0 ? Math.round((count / entry.total) * 100) : 0
+        const color = getColor(label)
+        return `
+          <span class="pred-badge" style="background:${color}22;color:${color};border:1px solid ${color}44;margin:2px 4px 2px 0;white-space:nowrap">
+            ${label}: ${count} (${pct}%)
+          </span>
+        `
+      }).join('')
+
+      return `
+        <tr>
+          <td>
+            <div class="user-cell">
+              <div class="mini-avatar">${(entry.name ?? 'U')[0].toUpperCase()}</div>
+              <span>${entry.name ?? '-'}</span>
+            </div>
+          </td>
+          <td colspan="2" style="line-height:2.2">
+            ${badgesHtml}
+          </td>
+          <td>${entry.total} data</td>
+        </tr>
+      `
+    }).join('')
+  }
+
+  const updateTable = (data) => {
+
+    const tbody = document.getElementById('tableBody')
+
+    document.getElementById('countBadge').textContent =
+        `${data.length} data`
+
+    document.getElementById('tableFooter').textContent =
+        `Menampilkan ${data.length} data`
+
+
+    if (!data || data.length === 0) {
+
+        tbody.innerHTML =
+        `
+        <tr>
+        <td colspan="7" class="empty-row">
+        Belum ada data prediksi
+        </td>
+        </tr>
+        `
+
+        return
+    }
+
+
+    tbody.innerHTML = data.map(row => {
+
+        const ts = fmt(row.detected_at ?? row.created_at)
+
+        const color = getColor(row.prediction)
+
+
+        return `
+
+        <tr>
+
+        <td>
+        <span class="mono">${ts}</span>
+        </td>
+
+
+        <td>
+        ${row.full_name ?? '-'}
+        </td>
+
+
+        <td>
+        <span class="pred-badge"
+        style="
+        background:${color}22;
+        color:${color};
+        border:1px solid ${color}44">
+        ${row.prediction ?? '-'}
+        </span>
+        </td>
+
+
+        <td>
+        ${row.model_type ?? '-'}
+        </td>
+
+
+        <td>
+        ${row.window_size ?? '-'}
+        </td>
+
+
+        <td>
+        ${row.step_size ?? '-'}
+        </td>
+
+
+        <td>
+        ${row.keterangan ?? '-'}
+        </td>
+
+
+        </tr>
+
+        `
+
+    }).join('')
+}
+
+  const chartOpts = {
+    plugins: { legend: { labels: { color: '#8b949e', font: { size: 11 } } } },
+    scales: {
+      x: { ticks: { color: '#484f58', font: { size: 10 } }, grid: { color: '#21262d' } },
+      y: { ticks: { color: '#484f58', font: { size: 10 } }, grid: { color: '#21262d' } }
+    }
+  }
+
+  charts.bar = new Chart(document.getElementById('chartBar'), {
+    type: 'bar',
+    data: { labels: ALL_LABELS.map(l => l.replace(' AKTIF','✓').replace(' TIDAK AKTIF','✗')), datasets: [{ data: new Array(6).fill(0), backgroundColor: COLORS.map(c => c+'99'), borderColor: COLORS, borderWidth: 1, borderRadius: 4 }] },
+    options: { ...chartOpts, plugins: { legend: { display: false } }, responsive: true }
+  })
+
+  charts.pie = new Chart(document.getElementById('chartPie'), {
+    type: 'doughnut',
+    data: { labels: ['Aktif','Tidak Aktif'], datasets: [{ data: [0,0], backgroundColor: ['#3fb95099','#f8514999'], borderColor: ['#3fb950','#f85149'], borderWidth: 2 }] },
+    options: { responsive: true, plugins: { legend: { labels: { color: '#8b949e', font: { size: 11 } } } } }
+  })
+
+  const updateCharts = (data) => {
+    const barVals = ALL_LABELS.map(l => data.filter(d => norm(d.prediction) === l).length)
+    charts.bar.data.datasets[0].data = barVals
+    charts.bar.update()
+
+    charts.pie.data.datasets[0].data = [
+      data.filter(l => AKTIF.includes(norm(l.prediction))).length,
+      data.filter(l => TIDAK_AKTIF.includes(norm(l.prediction))).length
+    ]
+    charts.pie.update()
+  }
+
+  let realtimeConnected = false
+
+  const channel = supabase
+  .channel('rt_prediction')
+  .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'prediction_logs' }, () => fetchData())
+  .subscribe((status) => {
+    const el = document.getElementById('connStatus')
+    if (status === 'SUBSCRIBED') {
+      realtimeConnected = true
+      el.textContent = 'Live Monitoring'
+    } else {
+      realtimeConnected = false
+      el.textContent = 'Offline Monitoring'
+    }
+  })
+
+  const mqttClient = mqtt.connect('ws://broker.emqx.io:8083/mqtt')
+
+  mqttClient.on('connect', () => {
+    mqttClient.subscribe('welder/prediction/result')
+  })
+
+  mqttClient.on('message', (topic, payload) => {
+    const msg = JSON.parse(payload.toString())
+    document.getElementById('statLast').textContent = msg.prediction
+    fetchData()
+  })
+
+  mqttClient.on('error', () => {})
+
+  setInterval(fetchData, 15000)
+
+  await fetchData()
+
+  setInterval(() => {
+    fetchData()
+}, 10000)
+</script>
+</body>
+</html>
